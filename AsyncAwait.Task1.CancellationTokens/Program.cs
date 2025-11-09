@@ -8,11 +8,16 @@
 */
 
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace AsyncAwait.Task1.CancellationTokens;
 
 internal class Program
 {
+    private static CalculationTask _pendingCalculationTask;
+    private static object _pendingCalculationTaskLock = new();
+
     /// <summary>
     /// The Main method should not be changed at all.
     /// </summary>
@@ -27,11 +32,12 @@ internal class Program
         Console.WriteLine("Enter N: ");
 
         var input = Console.ReadLine();
+
         while (input.Trim().ToUpper() != "Q")
         {
             if (int.TryParse(input, out var n))
             {
-                CalculateSum(n);
+                _ = InitiateSumCalculation(n);
             }
             else
             {
@@ -42,20 +48,88 @@ internal class Program
             input = Console.ReadLine();
         }
 
+        CancelPendingCalculationTaskIfAny();
+
         Console.WriteLine("Press any key to continue");
         Console.ReadLine();
     }
 
-    private static void CalculateSum(int n)
+    private static async Task InitiateSumCalculation(int n)
     {
-        // todo: make calculation asynchronous
-        var sum = Calculator.Calculate(n);
+        CancelPendingCalculationTaskIfAny();
+
+        var cts = new CancellationTokenSource();
+        var calculationTask = new CalculationTask(calculationTarget: n, cts);
+
+        SetPendingCalculationTask(calculationTask);
+
+        try
+        {
+            await CalculateSumAsync(n, cts.Token);
+        }
+        catch (Exception e)
+        {
+            if (e is not OperationCanceledException)
+            {
+                Console.WriteLine($"Exception: {e.Message}");
+            }
+        } finally
+        {
+            if (_pendingCalculationTask == calculationTask)
+            {
+                SetPendingCalculationTask(null);
+            }
+        }
+    }
+
+    private static async Task CalculateSumAsync(int n, CancellationToken ct)
+    {
+        Console.WriteLine($"The task for {n} started... Enter N to cancel the request:");
+
+        var sum = await Calculator.CalculateAsync(n, ct);
+
         Console.WriteLine($"Sum for {n} = {sum}.");
+
         Console.WriteLine();
         Console.WriteLine("Enter N: ");
-        // todo: add code to process cancellation and uncomment this line    
-        // Console.WriteLine($"Sum for {n} cancelled...");
+    }
 
-        Console.WriteLine($"The task for {n} started... Enter N to cancel the request:");
+    private static void SetPendingCalculationTask(CalculationTask task)
+    {
+        lock (_pendingCalculationTaskLock)
+        {
+            _pendingCalculationTask = task;
+        }
+    }
+
+    private static void CancelPendingCalculationTaskIfAny()
+    {
+        lock (_pendingCalculationTaskLock)
+        {
+            if (_pendingCalculationTask != null)
+            {
+                Console.WriteLine($"Sum for {_pendingCalculationTask.CalculationTarget} cancelled...");
+
+                _pendingCalculationTask.Cancel();
+                _pendingCalculationTask = null;
+            }
+        }
+    }
+}
+
+class CalculationTask
+{
+    private CancellationTokenSource _cts;
+    public int CalculationTarget { get; init; }
+
+    public CalculationTask(int calculationTarget, CancellationTokenSource cts)
+    {
+        this._cts = cts;
+        this.CalculationTarget = calculationTarget;
+    }
+
+    public void Cancel()
+    {
+        _cts.Cancel();
     }
 }
