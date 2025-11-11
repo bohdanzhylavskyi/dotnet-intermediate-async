@@ -58,7 +58,7 @@ internal class Program
     {
         CancelPendingCalculationTaskIfAny();
 
-        var cts = new CancellationTokenSource();
+        using var cts = new CancellationTokenSource();
         var calculationTask = new CalculationTask(calculationTarget: n, cts);
 
         SetPendingCalculationTask(calculationTask);
